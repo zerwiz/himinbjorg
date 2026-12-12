@@ -19,6 +19,7 @@ import { whoAmI, type Self } from './self';
 import { gatherFacts, judgeService, unregisteredContainers, isFault, type Service } from './probe';
 import { listTunnels, readConfigs, judgeTunnels, type Tunnel } from './tunnels';
 import { readHost, hostFaults, type Host } from './host';
+import { readSwitches, offHosts } from './switches';
 
 export type Reading = {
   at: string; self: Self | null; services: Service[] | null; servicesWhy: string; skipped: number; elsewhere: number;
@@ -40,7 +41,8 @@ export function faultsOf(services: Service[] | null, tunnels: Tunnel[] | null, h
   }
   for (const t of tunnels ?? []) {
     // A tunnel with no config here and no connection is someone else's or long dead: listed, never an alarm.
-    if (t.configured && t.verdict !== 'live') out.push({ key: `tunnel.${t.name}`, text: `tunnel ${t.name}: ${t.verdict}` });
+    // A tunnel the operator switched off is shown, never an alarm (Ymir's plan 404).
+    if (t.configured && t.verdict !== 'live' && !t.offWhy) out.push({ key: `tunnel.${t.name}`, text: `tunnel ${t.name}: ${t.verdict}` });
   }
   if (host) out.push(...hostFaults(host, Object.fromEntries(held)));
   return out;
@@ -110,6 +112,8 @@ export class Watcher {
 
   measure(): Reading {
     const reg = readRegister(this.home);
+    const off = readSwitches(this.home);
+    if (reg) offHosts(off, reg.rows);
     let services: Service[] | null = null;
     let servicesWhy = '';
     let ports = new Set<number>();
@@ -119,7 +123,7 @@ export class Watcher {
     } else {
       const { here, elsewhere: away } = rowsForThisMachine(reg.rows, this.self);
       elsewhere = away;
-      const facts = gatherFacts(here);
+      const facts = { ...gatherFacts(here), off };
       ports = facts.ports;
       // A container the register does not name is this machine's own, whichever role it has.
       services = [...here.map((r) => judgeService(r, facts)), ...unregisteredContainers(reg.rows, facts)];
@@ -128,7 +132,7 @@ export class Watcher {
     let tunnelsWhy = this.latest.tunnelsWhy;
     if (this.cycle % 5 === 0) {
       const { listed, why } = listTunnels();
-      tunnels = listed ? judgeTunnels(listed, readConfigs(), ports.size ? ports : gatherFacts([]).ports) : null;
+      tunnels = listed ? judgeTunnels(listed, readConfigs(), ports.size ? ports : gatherFacts([]).ports, off) : null;
       tunnelsWhy = why;
     }
     this.cycle++;

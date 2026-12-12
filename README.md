@@ -71,6 +71,21 @@ names the stated step, never the moving number, so 95, 96, 97 and 98 % are one a
 | `HIMINBJORG_SWAP_STEPS` | `95 99` | Swap's stated steps |
 | `HIMINBJORG_GAUGE_CLEAR_MARGIN` | `5` | Points under the first step at which a held alarm clears |
 
+### Retired or switched off is never red
+
+What the operator turned off on purpose is shown with its reason, and is never red and never an alarm (Ymir's plan
+404, "the operator's switch is the truth"). The tower believes four sources:
+
+| Source | Says off when |
+|---|---|
+| The register (`$YMIR_HOME/config/services.yaml`) | `expect:` is `off`, `retired`, `moved`, `removed` or `disabled` |
+| The desk (`$YMIR_HOME/state/desk-switches.json`) | a service's state is `off`, `stopped`, `disabled` or `inactive` (read as Ymir's box-watch reads it) |
+| This seat (`HIMINBJORG_OFF`) | the name is listed: a service, or `tunnel:<name>` for a tunnel |
+| The unit itself | it exited 78, the house's "not enabled on this machine" |
+
+A tunnel is off too when every hostname that fails it belongs to a service that is off. A hostname another row still
+expects on keeps the tunnel judged. A service that is off but running is shown as up.
+
 ### What it publishes for Valaskjálf
 
 `GET /doors/services`, `/doors/tunnels`, `/doors/host` and `/doors/memory` answer in Valaskjálf's JSON door shape

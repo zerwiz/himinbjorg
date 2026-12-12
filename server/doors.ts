@@ -22,7 +22,7 @@ export function servicesDoor(r: Reading): Door {
   const rows: Row[] = [...r.services].sort((a, b) => order[a.state] - order[b.state] || a.group.localeCompare(b.group) || a.name.localeCompare(b.name))
     .map((s) => ({
       text: `${s.name} — ${s.state}`,
-      meta: [s.group, s.since && `since ${s.since}`, s.memory !== null && gib(s.memory), s.lastError].filter(Boolean).join(' · '),
+      meta: [s.group, s.offWhy, s.since && `since ${s.since}`, s.memory !== null && gib(s.memory), s.lastError].filter(Boolean).join(' · '),
       tone: s.state === 'failed' || s.state === 'down' ? 'red' : s.state === 'restarting' ? 'amber' : s.state === 'unmeasured' ? 'amber' : '',
       act: { type: 'door', id: s.name },
     }));
@@ -40,17 +40,19 @@ export function tunnelsDoor(r: Reading): Door {
     return {
       text: `tunnel ${t.name} — ${t.verdict}`,
       meta: [`${t.connections} connection${t.connections === 1 ? '' : 's'}`, `${t.hostnames.length} hostname${t.hostnames.length === 1 ? '' : 's'}`,
-             dark.length ? `nothing behind ${dark.length}` : '', t.configured ? '' : 'no config on this machine'].filter(Boolean).join(' · '),
+             dark.length ? `nothing behind ${dark.length}` : '', t.configured ? '' : 'no config on this machine', t.offWhy].filter(Boolean).join(' · '),
       // This machine's tunnels are judged; another machine's are shown, quiet when connected, amber when dead.
-      tone: t.configured ? (t.verdict === 'live' ? '' : 'red') : (t.connected ? '' : 'amber'),
+      // Switched off or retired on purpose is shown and never coloured (Ymir's plan 404).
+      tone: t.offWhy ? '' : t.configured ? (t.verdict === 'live' ? '' : 'red') : (t.connected ? '' : 'amber'),
       act: { type: 'door', id: `tunnel:${t.name}` },
     };
   });
   const mine = r.tunnels.filter((t) => t.configured);
-  const bad = mine.filter((t) => t.verdict !== 'live').length;
-  const dead = r.tunnels.filter((t) => !t.configured && !t.connected).length;
+  const bad = mine.filter((t) => t.verdict !== 'live' && !t.offWhy).length;
+  const dead = r.tunnels.filter((t) => !t.configured && !t.connected && !t.offWhy).length;
+  const offN = r.tunnels.filter((t) => t.offWhy).length;
   rows.sort((a, b) => ({ red: 0, amber: 1, bronze: 2, '': 3 }[a.tone] - { red: 0, amber: 1, bronze: 2, '': 3 }[b.tone]));
-  return { number: bad, unit: `of ${mine.length} tunnels on this machine dead or empty · ${dead} with no connection anywhere`, rows };
+  return { number: bad, unit: `of ${mine.length} tunnels on this machine dead or empty · ${dead} with no connection anywhere${offN ? ` · ${offN} switched off` : ''}`, rows };
 }
 
 export function hostDoor(r: Reading): Door {

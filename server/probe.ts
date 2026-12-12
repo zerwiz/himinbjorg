@@ -5,16 +5,21 @@
 // journalctl and ss are read-only.
 import { spawnSync } from 'node:child_process';
 import type { RegisterRow } from './register';
+import { expectedOff, switchedOff, NOT_HERE_EXIT, type Switches } from './switches';
 
 export type Unit = { id: string; scope: 'user' | 'system'; load: string; active: string; sub: string; since: string;
-                     memory: number | null; restarts: number; result: string };
+                     memory: number | null; restarts: number; result: string; status: number | null };
 export type Container = { name: string; state: string; status: string; image: string; project: string };
 export type Facts = { ports: Set<number>; units: Map<string, Unit>; containers: Map<string, Container>;
-                      lastError: (u: Unit) => string; at: number };
+                      lastError: (u: Unit) => string; at: number;
+                      /** what the operator switched off (server/switches.ts); absent in an older caller */
+                      off?: Switches };
 
 export type ServiceState = 'up' | 'down' | 'restarting' | 'failed' | 'off' | 'unmeasured';
 export type Service = { name: string; group: string; state: ServiceState; since: string; memory: number | null;
-                        public: string; lastError: string; port: number | null; road: string; expected: string };
+                        public: string; lastError: string; port: number | null; road: string; expected: string;
+                        /** why it is off, when it is off on purpose: shown, never red (Ymir's plan 404) */
+                        offWhy?: string };
 
 const run = (cmd: string, args: string[], timeout = 15_000) => {
   const out = spawnSync(cmd, args, { encoding: 'utf8', timeout });
@@ -31,7 +36,7 @@ export function listeningPorts(): Set<number> {
   return ports;
 }
 
-const PROPS = 'Id,LoadState,ActiveState,SubState,ActiveEnterTimestamp,MemoryCurrent,NRestarts,Result';
+const PROPS = 'Id,LoadState,ActiveState,SubState,ActiveEnterTimestamp,MemoryCurrent,NRestarts,Result,ExecMainStatus';
 
 export function parseShow(text: string, scope: 'user' | 'system'): Unit[] {
   const units: Unit[] = [];
@@ -45,7 +50,8 @@ export function parseShow(text: string, scope: 'user' | 'system'): Unit[] {
     const mem = Number(kv.MemoryCurrent);
     units.push({ id: kv.Id, scope, load: kv.LoadState ?? '', active: kv.ActiveState ?? '', sub: kv.SubState ?? '',
                  since: kv.ActiveEnterTimestamp ?? '', memory: Number.isFinite(mem) && mem > 0 && mem < 2 ** 60 ? mem : null,
-                 restarts: Number(kv.NRestarts) || 0, result: kv.Result ?? '' });
+                 restarts: Number(kv.NRestarts) || 0, result: kv.Result ?? '',
+                 status: kv.ExecMainStatus !== undefined && kv.ExecMainStatus !== '' && Number.isFinite(Number(kv.ExecMainStatus)) ? Number(kv.ExecMainStatus) : null });
   }
   return units;
 }
@@ -122,12 +128,17 @@ export function judgeService(r: RegisterRow, f: Facts): Service {
     road = 'nothing to measure (no unit, container or port)';
     state = 'unmeasured';
   }
-  // A service stopped on purpose is OFF, not down: the register says so, and the tower believes it.
-  if (r.expect === 'off' && state !== 'up') state = 'off';
-  if (unit && (state === 'failed' || state === 'restarting' || state === 'down') && r.expect !== 'off') {
+  // A service stopped on purpose is OFF, not down (Ymir's plan 404: the operator's switch is the truth). The register
+  // (expect: off · retired · moved · removed · disabled), the desk's switch, this seat's HIMINBJORG_OFF, or the unit's
+  // own exit 78 ("not enabled on this machine") each say so, and the tower believes them. Off is shown, never red.
+  const notHere = unit && (state === 'failed' || state === 'down') && unit.status === NOT_HERE_EXIT
+    ? `not enabled on this machine (exit ${NOT_HERE_EXIT})` : '';
+  const offWhy = expectedOff(r.expect) || switchedOff(f.off, r.name, r.unit, r.container) || notHere;
+  if (offWhy && state !== 'up') state = 'off';
+  if (unit && (state === 'failed' || state === 'restarting' || state === 'down')) {
     base.lastError = f.lastError(unit);
   }
-  return { ...base, state, road };
+  return { ...base, state, road, ...(state === 'off' && offWhy ? { offWhy } : {}) };
 }
 
 /** Containers the register does not name: shown in their own group, so nothing the box runs is hidden. */

@@ -8,12 +8,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { switchedOff, type Switches } from './switches';
 
 export type TunnelConfig = { file: string; tunnel: string; ingress: Array<{ hostname: string; port: number | null }> };
 export type Listed = { id: string; name: string; connections: number };
 export type Tunnel = { name: string; connected: boolean; connections: number; hostnames: string[];
                        behind: Array<{ hostname: string; port: number | null; answers: boolean | null }>;
-                       configured: boolean; verdict: 'live' | 'dead' | 'nothing behind' | 'no config' };
+                       configured: boolean; verdict: 'live' | 'dead' | 'nothing behind' | 'no config';
+                       /** why it is off on purpose (server/switches.ts): shown, never red, never rung */
+                       offWhy?: string };
 
 export function parseTunnelConfig(text: string, file = ''): TunnelConfig {
   const tunnel = /^tunnel:\s*["']?([^"'\s#]+)/m.exec(text)?.[1] ?? '';
@@ -51,7 +54,7 @@ export function listTunnels(): { listed: Listed[] | null; why: string } {
 }
 
 /** Join what Cloudflare lists with what this machine's configs carry, and what answers behind each door. */
-export function judgeTunnels(listed: Listed[], configs: TunnelConfig[], ports: Set<number>): Tunnel[] {
+export function judgeTunnels(listed: Listed[], configs: TunnelConfig[], ports: Set<number>, off?: Switches): Tunnel[] {
   const byKey = new Map<string, TunnelConfig>();
   for (const c of configs) if (c.tunnel) byKey.set(c.tunnel, c);
   return listed.map((t) => {
@@ -61,7 +64,13 @@ export function judgeTunnels(listed: Listed[], configs: TunnelConfig[], ports: S
     const verdict: Tunnel['verdict'] = !connected ? 'dead'
       : !cfg ? 'no config'
       : behind.some((b) => b.answers === false) ? 'nothing behind' : 'live';
+    // Off on purpose: the tunnel itself is switched off, or every hostname that fails it belongs to a service the
+    // register or the desk says is off or retired (`host:<hostname>`, server/switches.ts offHosts).
+    const failing = verdict === 'dead' ? behind.map((b) => b.hostname) : behind.filter((b) => b.answers === false).map((b) => b.hostname);
+    const hostsOff = failing.length > 0 && failing.every((h) => switchedOff(off, `host:${h}`))
+      ? `every failing hostname is off: ${switchedOff(off, `host:${failing[0]}`)}` : '';
+    const offWhy = verdict === 'live' || verdict === 'no config' ? '' : switchedOff(off, `tunnel:${t.name}`) || hostsOff;
     return { name: t.name, connected, connections: t.connections, hostnames: behind.map((b) => b.hostname),
-             behind, configured: Boolean(cfg), verdict };
+             behind, configured: Boolean(cfg), verdict, ...(offWhy ? { offWhy } : {}) };
   }).sort((a, b) => Number(a.verdict === 'live') - Number(b.verdict === 'live') || a.name.localeCompare(b.name));
 }
