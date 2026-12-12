@@ -1,0 +1,22 @@
+name: tests
+
+# The server's own tests (`bun test tests`) on every pull request and every push to main. The gates have their own
+# workflow (gates.yml); this one proves what the tower judges and publishes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  bun-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.x"
+      - name: The server's tests
+        run: bun test tests
