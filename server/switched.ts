@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/** Pure: the units and containers of the marked names, from the desk list's text. */
+/** Pure: the units, containers and public hosts of the marked names, from the desk list's text. */
 export function switchedOffParts(listText: string, marked: Set<string>): Set<string> {
   const out = new Set<string>();
   if (!marked.size) return out;
@@ -16,6 +16,8 @@ export function switchedOffParts(listText: string, marked: Set<string>): Set<str
     const m = line.match(/\bname:\s*["']?([A-Za-z0-9_-]+)["']?\s*[,}]/);
     if (!m || !marked.has(m[1])) continue;
     for (const u of line.matchAll(/[A-Za-z0-9_.@-]+\.service\b/g)) out.add(u[0]);
+    const url = line.match(/\burl:\s*["']?https?:\/\/([A-Za-z0-9.-]+)/);   // a register row may name only its host
+    if (url) out.add(url[1].toLowerCase());
     const boxes = line.match(/\bcontainers:\s*\[([^\]]*)\]/);
     if (boxes) for (const b of boxes[1].split(',')) { const n = b.trim().replace(/^["']|["']$/g, ''); if (n) out.add(n); }
   }

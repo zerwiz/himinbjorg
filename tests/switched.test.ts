@@ -27,7 +27,7 @@ const facts = (): Facts => ({
 describe('switched off at the desk', () => {
   test('the marked names give their units, system units and containers, and nothing else', () => {
     const off = switchedOffParts(LIST, new Set(['site', 'code', 'blog']));
-    expect([...off].sort()).toEqual(['blog-web.service', 'forge', 'site.service']);
+    expect([...off].sort()).toEqual(['blog-web.service', 'forge', 'site.example.org', 'site.service']);
     expect(switchedOffParts(LIST, new Set()).size).toBe(0);
   });
   test('a switched-off service is off and is no fault; an unmarked one that is down still rings', () => {
@@ -39,5 +39,8 @@ describe('switched off at the desk', () => {
     const services = rows.map((r) => judgeService(r, facts(), off));
     expect(services.map((s) => s.state)).toEqual(['off', 'off', 'off', 'down']);
     expect(faultsOf(services, null, null).map((f) => f.key)).toEqual(['service.other']);
+    // a register row that names only its host and port is matched by the host the desk list links
+    const byHost = judgeService({ name: 'homepage', host: 'site.example.org', port: 4322 } as any, facts(), off);
+    expect(byHost.state).toBe('off');
   });
 });
