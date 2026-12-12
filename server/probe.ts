@@ -125,7 +125,8 @@ export function judgeService(r: RegisterRow, f: Facts, switchedOff: Set<string> 
   // A service stopped on purpose is OFF, not down: the register says so, and the tower believes it.
   if (r.expect === 'off' && state !== 'up') state = 'off';
   // Switched off at the desk (Gimlé's gimle-svc) is the operator's word too: off, never an alarm (switched.ts).
-  if (state !== 'up' && (switchedOff.has(unitId) || switchedOff.has(r.container || r.name))) state = 'off';
+  if (state !== 'up' && (switchedOff.has(unitId) || switchedOff.has(r.container || r.name)
+                        || (!!r.host && switchedOff.has(r.host.toLowerCase())))) state = 'off';
   if (unit && (state === 'failed' || state === 'restarting' || state === 'down') && r.expect !== 'off') {
     base.lastError = f.lastError(unit);
   }

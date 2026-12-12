@@ -22,3 +22,9 @@ Pressing Start at the desk removes the mark, and the service is watched (and ala
 
 `tests/switched.test.ts`: the marked names give exactly their units, system units and containers; a marked service
 that is down is `off` and no fault, while an unmarked one that is down still rings. `bun test tests`: 33 pass.
+
+## Second pass — matched by host too
+
+Live, `whynotproductions` still rang: its register row names only its host and port, not the unit the desk
+switches (`whynot-homepage.service`). The desk list's `url` host is now part of the switched-off set, and a row
+whose `host` is in it is off.
