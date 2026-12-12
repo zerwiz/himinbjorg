@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { readRegister, rowsForThisMachine } from './register';
 import { whoAmI, type Self } from './self';
 import { gatherFacts, judgeService, unregisteredContainers, isFault, type Service } from './probe';
+import { deskSwitchedOff } from './switched';
 import { listTunnels, readConfigs, judgeTunnels, type Tunnel } from './tunnels';
 import { readHost, hostFaults, type Host } from './host';
 
@@ -122,7 +123,8 @@ export class Watcher {
       const facts = gatherFacts(here);
       ports = facts.ports;
       // A container the register does not name is this machine's own, whichever role it has.
-      services = [...here.map((r) => judgeService(r, facts)), ...unregisteredContainers(reg.rows, facts)];
+      const off = deskSwitchedOff(this.home);
+      services = [...here.map((r) => judgeService(r, facts, off)), ...unregisteredContainers(reg.rows, facts)];
     }
     let tunnels = this.latest.tunnels;
     let tunnelsWhy = this.latest.tunnelsWhy;
