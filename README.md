@@ -59,6 +59,18 @@ A new fault (a registered service down, failed or restarting, this machine's tun
 full swap) sends **one** line through Ymir's alarm road (`bin/notify/send.sh`). It is not sent again while the fault
 stands. No alert is sent from a test, with `HIMINBJORG_ALERTS=0`, or where Ymir is not installed.
 
+A gauge (disk, memory, swap) rings once at its first stated step and then holds. It rings again only when it crosses
+a higher stated step, or after it has fallen below its first step by the clear margin and come back. Its alert key
+names the stated step, never the moving number, so 95, 96, 97 and 98 % are one alarm.
+
+| Setting | Default | Means |
+|---|---|---|
+| `HIMINBJORG_DISK_ALARM_PCT` | `90` | The disk's first step |
+| `HIMINBJORG_DISK_STEPS` | `90 95 99` | The disk's stated steps |
+| `HIMINBJORG_MEMORY_STEPS` | `95 99` | Memory's stated steps |
+| `HIMINBJORG_SWAP_STEPS` | `95 99` | Swap's stated steps |
+| `HIMINBJORG_GAUGE_CLEAR_MARGIN` | `5` | Points under the first step at which a held alarm clears |
+
 ### What it publishes for Valaskjálf
 
 `GET /doors/services`, `/doors/tunnels` and `/doors/host` answer in Valaskjálf's JSON door shape

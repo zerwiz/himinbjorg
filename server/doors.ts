@@ -6,7 +6,7 @@
 // A reading the tower could not take is never a zero: the door answers 503 with the reason, which the hall draws
 // as DOWN with that reason.
 import type { Reading } from './watcher';
-import type { Gauge } from './host';
+import { gaugeLaw, type Gauge, type GaugeName } from './host';
 
 type Row = { text: string; meta: string; tone: '' | 'bronze' | 'amber' | 'red'; act?: Record<string, unknown> };
 export type Door = { number: number; unit: string; rows: Row[]; counts?: Record<string, number> };
@@ -55,11 +55,17 @@ export function tunnelsDoor(r: Reading): Door {
 export function hostDoor(r: Reading): Door {
   if (!r.host) throw new NotRead('not measured yet');
   const h = r.host;
-  const tone = (g: Gauge | null, at: number): Row['tone'] => (g && g.pct >= at ? 'red' : g && g.pct >= at - 10 ? 'amber' : '');
+  // Red is the alarm itself (the watcher's fault, held until it clears), so the hall and the alarm road never
+  // disagree; amber is within ten points of the gauge's first step.
+  const law = gaugeLaw();
+  const held = (name: GaugeName) => r.faults.find((f) => f.key === `host.${name}`);
+  const tone = (g: Gauge | null, name: GaugeName): Row['tone'] =>
+    (held(name) ? 'red' : g && g.pct >= (law[name][0] ?? 100) - 10 ? 'amber' : '');
+  const meta = (g: Gauge | null, name: GaugeName) => [gauge(g), held(name) && `in alarm over the ${held(name)!.step}% step`].filter(Boolean).join(' · ');
   const rows: Row[] = [
-    { text: `disk ${h.disk ? `${h.disk.pct}%` : 'unread'}`, meta: gauge(h.disk), tone: tone(h.disk, 90) },
-    { text: `memory ${h.memory ? `${h.memory.pct}%` : 'unread'}`, meta: gauge(h.memory), tone: tone(h.memory, 95) },
-    { text: `swap ${h.swap ? `${h.swap.pct}%` : 'none'}`, meta: gauge(h.swap), tone: tone(h.swap, 95) },
+    { text: `disk ${h.disk ? `${h.disk.pct}%` : 'unread'}`, meta: meta(h.disk, 'disk'), tone: tone(h.disk, 'disk') },
+    { text: `memory ${h.memory ? `${h.memory.pct}%` : 'unread'}`, meta: meta(h.memory, 'memory'), tone: tone(h.memory, 'memory') },
+    { text: `swap ${h.swap ? `${h.swap.pct}%` : 'none'}`, meta: meta(h.swap, 'swap'), tone: tone(h.swap, 'swap') },
     ...h.gpus.map((g) => ({ text: `GPU ${g.memory.pct}% memory · ${g.util}% busy`, meta: `${g.name} · ${gauge(g.memory)}`, tone: '' as const })),
   ];
   return { number: rows.filter((x) => x.tone === 'red').length, unit: 'host gauges in alarm', rows };

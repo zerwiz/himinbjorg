@@ -6,6 +6,9 @@
 //
 // The alert law: a fault that is NEW sends one line through Ymir's alarm road (bin/notify/send.sh, source `ward`,
 // a stable key per fault). It is not sent again while the fault stands; when it clears and returns, it is new again.
+// A gauge (disk, memory, swap) carries a STEP: it rings again while it stands only when it crosses a higher stated
+// step, and it holds its alarm until it falls clearly below its line (server/host.ts). Its key never carries the
+// moving number, so 95 %, 96 %, 97 % and 98 % are one alarm, not four.
 // No alert is ever sent from a test (bun test sets NODE_ENV=test), when HIMINBJORG_ALERTS=0, or where Ymir is not
 // installed. The tower sends words; it never restarts what it watches.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,12 +23,17 @@ import { readHost, hostFaults, type Host } from './host';
 export type Reading = {
   at: string; self: Self | null; services: Service[] | null; servicesWhy: string; skipped: number; elsewhere: number;
   tunnels: Tunnel[] | null; tunnelsWhy: string; host: Host | null;
-  faults: Array<{ key: string; text: string }>;
+  faults: Fault[];
 };
 
-export type Fault = { key: string; text: string };
+/** A fault. `step` is a gauge's stated step and `first` its lowest (both absent for a service or a tunnel);
+ *  `notifyKey` is the alarm road's key when it differs from `key` (a gauge over a higher step). No key ever carries a
+ *  moving number. */
+export type Fault = { key: string; text: string; step?: number; first?: number; notifyKey?: string };
+/** What has already rung: each standing fault's key, and the highest step it rang at (0 for a service or a tunnel). */
+export type Held = Map<string, number>;
 
-export function faultsOf(services: Service[] | null, tunnels: Tunnel[] | null, host: Host | null): Fault[] {
+export function faultsOf(services: Service[] | null, tunnels: Tunnel[] | null, host: Host | null, held: Held = new Map()): Fault[] {
   const out: Fault[] = [];
   for (const s of services ?? []) {
     if (isFault(s) && s.expected !== 'unregistered') out.push({ key: `service.${s.name}`, text: `${s.name} is ${s.state}${s.lastError ? ` — ${s.lastError}` : ''}` });
@@ -34,13 +42,31 @@ export function faultsOf(services: Service[] | null, tunnels: Tunnel[] | null, h
     // A tunnel with no config here and no connection is someone else's or long dead: listed, never an alarm.
     if (t.configured && t.verdict !== 'live') out.push({ key: `tunnel.${t.name}`, text: `tunnel ${t.name}: ${t.verdict}` });
   }
-  if (host) out.push(...hostFaults(host));
+  if (host) out.push(...hostFaults(host, Object.fromEntries(held)));
   return out;
 }
 
-/** Which faults are new since the last cycle, and the set to remember. Pure, so the law can be tested. */
-export function newFaults(prev: Set<string>, now: Fault[]): { fresh: Fault[]; remember: Set<string> } {
-  return { fresh: now.filter((f) => !prev.has(f.key)), remember: new Set(now.map((f) => f.key)) };
+/** Which faults must ring, and what to remember. A fault rings when it is new, or when a gauge crossed a higher
+ *  stated step than the one it already rang at. Pure, so the law can be tested. */
+export function newFaults(prev: Held | Set<string>, now: Fault[]): { fresh: Fault[]; remember: Held } {
+  const was: Held = prev instanceof Map ? prev : new Map([...prev].map((k) => [k, 0]));
+  // A gauge remembered at 0 (the older memory, a list of keys) rang at its first step.
+  const rung = (f: Fault) => Math.max(was.get(f.key) ?? 0, f.first ?? 0);
+  const fresh = now.filter((f) => !was.has(f.key) || (f.step ?? 0) > rung(f));
+  const remember: Held = new Map(now.map((f) => [f.key, Math.max(f.step ?? 0, was.get(f.key) ?? 0)]));
+  return { fresh, remember };
+}
+
+/** The remembered faults, read back: today's `{key: step}`, or the older list of keys (each at step 0). */
+export function readHeld(text: string): Held {
+  try {
+    const doc = JSON.parse(text);
+    if (Array.isArray(doc)) return new Map(doc.filter((k) => typeof k === 'string').map((k) => [k, 0]));
+    if (doc && typeof doc === 'object') {
+      return new Map(Object.entries(doc).filter(([, v]) => typeof v === 'number').map(([k, v]) => [k, v as number]));
+    }
+  } catch { /* an unreadable memory is an empty one: at worst one alarm rings again */ }
+  return new Map();
 }
 
 function stateDir() {
@@ -62,7 +88,7 @@ function alertsAllowed(): boolean {
 
 function sendAlert(f: Fault): void {
   const send = join(ymirRoot(), 'bin/notify/send.sh');
-  spawnSync('bash', [send, '--source', 'ward', '--severity', 'HIGH', '--key', `himinbjorg.${f.key}`,
+  spawnSync('bash', [send, '--source', 'ward', '--severity', 'HIGH', '--key', `himinbjorg.${f.notifyKey ?? f.key}`,
     '--message', `Himinbjörg: ${f.text}`], { encoding: 'utf8', timeout: 30_000 });
 }
 
@@ -70,14 +96,16 @@ export class Watcher {
   latest: Reading = { at: '', self: null, services: null, servicesWhy: 'not measured yet', skipped: 0, elsewhere: 0, tunnels: null,
                       tunnelsWhy: 'not measured yet', host: null, faults: [] };
   private cycle = 0;
-  private known: Set<string>;
+  private known: Held;
   private memory: string;
   private self: Self;
 
   constructor(private home: string) {
     this.memory = join(stateDir(), 'faults.json');
     this.self = whoAmI(home, ymirRoot());
-    try { this.known = new Set(JSON.parse(readFileSync(this.memory, 'utf8'))); } catch { this.known = new Set(); }
+    let text = '';
+    try { text = readFileSync(this.memory, 'utf8'); } catch { /* the first cycle on this seat */ }
+    this.known = readHeld(text);
   }
 
   measure(): Reading {
@@ -105,13 +133,13 @@ export class Watcher {
     }
     this.cycle++;
     const host = readHost();
-    const faults = faultsOf(services, tunnels, host);
+    const faults = faultsOf(services, tunnels, host, this.known);
     this.latest = { at: new Date().toISOString(), self: this.self, services, servicesWhy, skipped: reg?.skipped ?? 0, elsewhere,
                     tunnels, tunnelsWhy, host, faults };
     const { fresh, remember } = newFaults(this.known, faults);
     if (alertsAllowed()) for (const f of fresh) sendAlert(f);
     this.known = remember;
-    try { writeFileSync(this.memory, JSON.stringify([...remember])); } catch { /* memory is a courtesy */ }
+    try { writeFileSync(this.memory, JSON.stringify(Object.fromEntries(remember))); } catch { /* memory is a courtesy */ }
     return this.latest;
   }
 
