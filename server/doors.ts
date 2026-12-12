@@ -7,6 +7,7 @@
 // as DOWN with that reason.
 import type { Reading } from './watcher';
 import { gaugeLaw, type Gauge, type GaugeName } from './host';
+import { trendWords, humanSpan, type MemoryReading } from './memory';
 
 type Row = { text: string; meta: string; tone: '' | 'bronze' | 'amber' | 'red'; act?: Record<string, unknown> };
 export type Door = { number: number; unit: string; rows: Row[]; counts?: Record<string, number> };
@@ -69,4 +70,34 @@ export function hostDoor(r: Reading): Door {
     ...h.gpus.map((g) => ({ text: `GPU ${g.memory.pct}% memory · ${g.util}% busy`, meta: `${g.name} · ${gauge(g.memory)}`, tone: '' as const })),
   ];
   return { number: rows.filter((x) => x.tone === 'red').length, unit: 'host gauges in alarm', rows };
+}
+
+// ── memory (Ymir's plan 409 §4.5: one collector) ────────────────────────────────────────────────────────────────
+// Read from box-watch's ledger (server/memory.ts), never sampled here. Per seat: the top programs by memory plus swap,
+// each with its trend; box-watch's red signals first. A signal box-watch keeps quiet because the operator switched the
+// service off is shown, never red (plan 404). The tower does not ring these: box-watch already rang each one once.
+export function memoryDoor(m: MemoryReading): Door {
+  if (!m.view) throw new NotRead(m.why || 'unmeasured');
+  const rows: Row[] = [];
+  for (const seat of m.view.seats) {
+    const age = seat.ageSeconds < 120 ? 'just now' : `${humanSpan(seat.ageSeconds)} ago`;
+    rows.push({
+      text: `${seat.host || 'this seat'} — ${seat.count} program${seat.count === 1 ? '' : 's'} measured`,
+      meta: [`last sample ${age}`, seat.stale && 'stale: box-watch has not sampled lately'].filter(Boolean).join(' · '),
+      tone: seat.stale ? 'amber' : 'bronze',
+    });
+    for (const p of seat.top) {
+      rows.push({
+        text: `${p.name} — ${p.mb} MB`,
+        meta: [p.kind, p.n > 1 && `${p.n} processes`, p.swapMb && `${p.swapMb} MB in swap`, trendWords(p),
+               p.cpuPct !== null && `${p.cpuPct}% of a core`, p.off && 'switched off', p.signal].filter(Boolean).join(' · '),
+        tone: p.signal && !p.off ? 'red' : '',
+        act: { type: 'door', id: `memory:${seat.host}:${p.key}` },
+      });
+    }
+  }
+  for (const s of m.view.off) rows.push({ text: `off — ${s.line}`, meta: 'switched off by the operator: shown, never an alarm', tone: '' });
+  const red = m.view.red.length;
+  return { number: red, unit: `memory signal${red === 1 ? '' : 's'} in red on ${m.view.seats.length} seat${m.view.seats.length === 1 ? '' : 's'} (box-watch's ledger)`,
+           rows, counts: { red, off: m.view.off.length, seats: m.view.seats.length } };
 }

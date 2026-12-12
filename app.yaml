@@ -10,6 +10,8 @@ icons: [ymir-himinbjorg]
 launch: start.sh
 state_dir: ${XDG_STATE_HOME:-~/.local/state}/himinbjorg
 config_dir: ${XDG_CONFIG_HOME:-~/.config}/himinbjorg
+# Ymir's plan 409 §4.3: measured idle 54 MB and under 1 % of a core (2026-12-12, watcher and every door live).
+budget: { memory_mb: 120, idle_cpu_pct: 2 }
 ymir:
   min_version: ""
   doors:

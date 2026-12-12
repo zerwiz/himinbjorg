@@ -73,11 +73,31 @@ names the stated step, never the moving number, so 95, 96, 97 and 98 % are one a
 
 ### What it publishes for Valaskjálf
 
-`GET /doors/services`, `/doors/tunnels` and `/doors/host` answer in Valaskjálf's JSON door shape
-(`{number, unit, rows[{text, meta, tone, act}]}`). `bin/door.sh services|tunnels|host` gives the same as a command, for
+`GET /doors/services`, `/doors/tunnels`, `/doors/host` and `/doors/memory` answer in Valaskjálf's JSON door shape
+(`{number, unit, rows[{text, meta, tone, act}]}`). `bin/door.sh services|tunnels|host|memory` gives the same as a command, for
 the hall's `VALASKJALF_DOOR_<ID>` seam. A reading the tower could not take answers 503 with the reason, never a zero.
 
-The server answers `GET /api/health`, `/api/ward`, `/api/house` and `/api/watch` on loopback only. It refuses any other address
+### Memory: read from box-watch, never sampled here
+
+There is one collector. Ymir's box-watch samples memory, swap and CPU of every house program, unit and container into
+`<home>/state/ward/mem-ledger.jsonl`, and judges it (leak, budget, idle-burn, swap-held) in `mem-ledger-state.json`.
+The tower reads those two files and publishes them as `/doors/memory` (and `/api/memory`): per seat, the top programs by
+memory plus swap, each with its trend over the window. It reads only what was appended since its last read.
+
+- No ledger on this seat: the door answers 503 `unmeasured: …`, never an empty calm.
+- A box-watch signal in red is red here. A signal box-watch keeps quiet because the operator switched the service off is
+  shown and never red.
+- The tower does not ring memory signals. Box-watch already rang each one once.
+
+| Setting | Default | Means |
+|---|---|---|
+| `HIMINBJORG_MEM_LEDGER` | `<home>/state/ward/mem-ledger.jsonl` | The ledger (`BOX_LEDGER_DIR` is honoured as box-watch reads it) |
+| `HIMINBJORG_MEM_TREND_HOURS` | `6` | The window a trend is measured over |
+| `HIMINBJORG_MEM_TOP` | `8` | Programs shown per seat (every red one is shown as well) |
+| `HIMINBJORG_MEM_STALE_MINUTES` | `20` | A last sample older than this is called stale |
+| `HIMINBJORG_MEM_TAIL_BYTES` | `4194304` | How much of the ledger the first read takes |
+
+The server answers `GET /api/health`, `/api/ward`, `/api/house`, `/api/watch` and `/api/memory` on loopback only. It refuses any other address
 unless `HIMINBJORG_ALLOW_WIDE_BIND=1` is set on purpose, and no tunnel may point at it.
 
 ## The gates
