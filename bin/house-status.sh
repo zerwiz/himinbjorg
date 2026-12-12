@@ -97,7 +97,10 @@ for r in services:
         expect = "on" if raw else "off"
     else:
         expect = str(raw or "").strip().lower()
-    if expect not in ("on", "off", "declared"):
+    # Retired, moved, removed or disabled is off on purpose (Ymir's plan 404): never a missing key, never expected up.
+    if expect in ("retired", "moved", "removed", "disabled"):
+        pass
+    elif expect not in ("on", "off", "declared"):
         expect = ""  # missing -> finding
     road = str(r.get("road") or "").strip() or "-"
     host = str(r.get("host") or "").strip()
@@ -121,8 +124,8 @@ for r in services:
         findings.append(f"{name}: row has no expect: key")
 
     # off + listening finding
-    if expect == "off" and port is not None and port in LIVE_PORTS:
-        findings.append(f"{name}: listener on port {port} but row says off")
+    if expect not in ("", "on", "declared") and port is not None and port in LIVE_PORTS:
+        findings.append(f"{name}: listener on port {port} but row says {expect}")
 
     rows_out.append({
         "kind": "service", "name": name, "class": cls, "port": port if port is not None else "-",
