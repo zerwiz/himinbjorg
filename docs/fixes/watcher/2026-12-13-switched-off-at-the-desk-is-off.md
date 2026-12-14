@@ -1,6 +1,6 @@
 # 2026-12-13 — a service switched off at Gimlé's desk is off, not down
 
-Josef: *"if i turn off anything from gimles ui it should not be an alarm or rebooted again"*.
+The operator: *"if i turn off anything from gimles ui it should not be an alarm or rebooted again"*.
 
 ## What was wrong
 
