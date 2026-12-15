@@ -3,7 +3,7 @@
 // ~/.local/state/gimle/switched-off/<name>) and removes it on start. The desk's list (GIMLE_SERVICES_FILE, else
 // $YMIR_HOME/config/gimle/services.yaml) says which units and containers each name is. This reads both and answers
 // the units and containers the operator switched off, so the tower neither shows them down nor rings for them.
-// (Josef, 2026-12-13: "if i turn off anything from gimle's ui it should not be an alarm".)
+// (the operator, 2026-12-13: "if i turn off anything from gimle's ui it should not be an alarm".)
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
